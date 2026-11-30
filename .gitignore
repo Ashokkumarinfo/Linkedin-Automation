@@ -1,0 +1,47 @@
+# Credentials and local state - never commit these
+.env
+.env.local
+
+# Virtual environment
+.venv/
+venv/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Logs (may contain operational detail)
+automation.log
+automation.log.*
+logs/
+crash-*.log
+
+# Runtime state and images
+data/*
+processed/*
+posted/*
+failed/*
+previews/*
+screenshots/*
+
+# Keep the folder structure
+!data/.gitkeep
+!processed/.gitkeep
+!posted/.gitkeep
+!failed/.gitkeep
+!previews/.gitkeep
+!screenshots/.gitkeep
+
+# Archives and test output
+*.zip
+pytest_output.txt
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
