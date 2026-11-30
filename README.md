@@ -17,8 +17,9 @@ screenshot  ->  crop  ->  OCR redaction  ->  AI caption  ->  your approval  ->  
 4. Crops the browser chrome (top 60 px) and taskbar (bottom 45 px).
 5. Runs Tesseract OCR and **blurs** emails, IPv4 addresses, URLs and configured
    confidential keywords — only those regions, so the project UI stays readable.
-6. Sends the *filtered* image to Gemini `gemini-2.5-flash` (or local Ollama as fallback)
-   for a 100–150 word Build-in-Public caption.
+6. Sends the *filtered* image to a model connected through OpenCode Desktop
+   (OpenAI primary, Claude fallback), or Gemini/Ollama when configured, for a
+   100–150 word Build-in-Public caption.
 7. Shows you the filtered image and the editable caption. **Nothing publishes without your click.**
 8. Uploads through the official LinkedIn REST API and archives the files.
 
@@ -34,7 +35,7 @@ linkedin_automation/
 ├── main.py                 entry point + pipeline orchestration
 ├── config.py               typed settings from .env
 ├── privacy_filter.py       crop, OCR detection, blurring
-├── ai_captioner.py         Gemini primary, Ollama fallback
+├── ai_captioner.py         OpenCode/OpenAI + Claude fallback; Gemini/Ollama optional
 ├── linkedin_poster.py      official REST API client
 ├── get_linkedin_urn.py     resolve your PERSON_URN
 ├── duplicate_checker.py    SHA-256 store, atomic JSON
@@ -65,7 +66,7 @@ This machine has a **broken** `py -3.13` install and no `python` on PATH. The pr
 uses the working uv-managed interpreter instead:
 
 ```powershell
-cd "D:\LinkedIn Tool\linkedin_automation"
+cd "D:\TOOLS\LA\Li-Automation-main"
 & "C:\Users\ashok\AppData\Roaming\uv\python\cpython-3.11.15-windows-x86_64-none\python.exe" -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
@@ -100,7 +101,8 @@ Copy-Item .env.example .env
 notepad .env
 ```
 
-Fill in `GEMINI_API_KEY`, `LINKEDIN_ACCESS_TOKEN`, `PERSON_URN`. `.env` is git-ignored.
+The supplied local configuration uses the OpenCode Desktop connection for captions.
+Fill in `LINKEDIN_ACCESS_TOKEN` and `PERSON_URN`. `.env` is git-ignored.
 
 ### 3.4 Screenshot folder
 
@@ -159,7 +161,7 @@ ollama pull llama3.2-vision:11b
 ## 5. Usage
 
 ```powershell
-cd "D:\LinkedIn Tool\linkedin_automation"
+cd "D:\TOOLS\LA\Li-Automation-main"
 
 # Normal run: newest screenshot -> preview dialog -> publish
 .\.venv\Scripts\python.exe main.py
@@ -241,6 +243,9 @@ validate. The approval dialog still appears for uncertain results.
 |---|---|---|
 | `GEMINI_API_KEY` | — | Free tier works |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | |
+| `CAPTION_PROVIDER` | `gemini` | Set to `opencode` for OpenCode Desktop |
+| `OPENCODE_MODEL` | `openai/gpt-5.6-sol` | Primary connected model |
+| `OPENCODE_FALLBACK_MODEL` | — | Optional second connected model |
 | `LINKEDIN_ACCESS_TOKEN` | — | ~60 day lifetime |
 | `PERSON_URN` | — | `urn:li:person:...` |
 | `LINKEDIN_API_VERSION` | `202601` | `YYYYMM`. **Raise it if you get 426.** |
@@ -262,7 +267,7 @@ validate. The approval dialog still appears for uncertain results.
 ## 7. Windows Task Scheduler
 
 ```powershell
-cd "D:\LinkedIn Tool\linkedin_automation"
+cd "D:\TOOLS\LA\Li-Automation-main"
 
 # Validate without changing anything
 powershell -ExecutionPolicy Bypass -File .\setup_task.ps1 -DryRun
@@ -302,7 +307,7 @@ What the script sets up:
 ## 8. Testing
 
 ```powershell
-cd "D:\LinkedIn Tool\linkedin_automation"
+cd "D:\TOOLS\LA\Li-Automation-main"
 
 # Full suite (85 tests, no network access allowed)
 .\.venv\Scripts\python.exe -m pytest -v

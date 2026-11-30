@@ -235,6 +235,22 @@ def run_once(
         logger.warning("Privacy check is UNCERTAIN (%s); manual review required",
                        ", ".join(report.reasons))
 
+        # An unattended run must fail closed rather than leave an approval
+        # window waiting or publish an image whose OCR check was uncertain.
+        if settings.auto_publish:
+            reason = "privacy check uncertain: " + ", ".join(report.reasons)
+            logger.error("AUTO_PUBLISH blocked: %s", reason)
+            notify_event(
+                settings,
+                logger,
+                "LinkedIn automation blocked",
+                "Privacy check was uncertain. The image was not published.",
+            )
+            checker.register_pending(digest, screenshot.name, processed_path.name)
+            checker.mark_failed(digest, reason)
+            archive_failed(screenshot, settings, stamp, logger)
+            return EXIT_ERROR
+
     # 5. caption ------------------------------------------------------------
     try:
         caption_result = captioner(processed_path, settings, logger=logger)

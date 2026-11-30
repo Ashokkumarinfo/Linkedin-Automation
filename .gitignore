@@ -27,6 +27,7 @@ posted/*
 failed/*
 previews/*
 screenshots/*
+LinkedIn_Daily_Screenshots/*
 
 # Keep the folder structure
 !data/.gitkeep
@@ -35,6 +36,7 @@ screenshots/*
 !failed/.gitkeep
 !previews/.gitkeep
 !screenshots/.gitkeep
+!LinkedIn_Daily_Screenshots/.gitkeep
 
 # Archives and test output
 *.zip

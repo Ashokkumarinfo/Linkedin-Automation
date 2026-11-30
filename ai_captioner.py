@@ -12,10 +12,15 @@ than publishing something generic.
 from __future__ import annotations
 
 import base64
+import json
 import mimetypes
+import os
 import re
+import shutil
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 import requests
 
@@ -23,9 +28,12 @@ from config import Settings
 from logging_config import get_logger
 
 BUILD_IN_PUBLIC_PROMPT = (
-    "Analyze the technical workflow, UI, or code shown in this screenshot and write an "
-    "engaging, authentic Build in Public LinkedIn post of 100-150 words. Highlight the "
-    "problem solved, implementation approach, and technologies used. STRICTLY EXCLUDE "
+    "Analyze the technical workflow, UI, or code shown in this screenshot and write a "
+    "simple, clear Build in Public LinkedIn post of 90-130 words. Use this neat structure: "
+    "a short opening hook; one short paragraph explaining what was built; one short paragraph "
+    "explaining how it works or what was learned; and a brief closing line. Use plain English, "
+    "short sentences, and no exaggerated marketing language. Highlight only the problem solved, "
+    "implementation approach, and technologies that are visibly supported. STRICTLY EXCLUDE "
     "company names, client names, internal URLs, email addresses, personal information, "
     "and confidential business metrics. Never invent features or technical details that "
     "cannot be verified from the screenshot. End with four relevant technology hashtags."
@@ -65,6 +73,9 @@ class CaptionResult:
         return len(self.text.split())
 
 
+CommandRunner = Callable[..., subprocess.CompletedProcess[str]]
+
+
 def _image_payload(image_path: Path) -> tuple[str, str]:
     """Return ``(base64_data, mime_type)`` for the processed screenshot."""
     try:
@@ -77,6 +88,113 @@ def _image_payload(image_path: Path) -> tuple[str, str]:
     if mime not in {"image/png", "image/jpeg", "image/webp"}:
         mime = "image/png"
     return base64.b64encode(data).decode("ascii"), mime
+
+
+# ------------------------------------------------------------------ OpenCode
+def _find_opencode_cli(settings: Settings) -> str:
+    """Find the CLI shipped with OpenCode Desktop or installed on PATH."""
+    if settings.opencode_cli:
+        configured = Path(settings.opencode_cli).expanduser()
+        if configured.is_file():
+            return str(configured)
+        raise CaptionError(f"opencode: OPENCODE_CLI does not exist: {configured}")
+
+    for name in ("opencode", "opencode-cli"):
+        found = shutil.which(name)
+        if found:
+            return found
+
+    local_app_data = Path(os.environ.get("LOCALAPPDATA", ""))
+    desktop_cli = (
+        local_app_data
+        / "Programs"
+        / "ai.opencode.desktop"
+        / "resources"
+        / "opencode-cli.exe"
+    )
+    if desktop_cli.is_file():
+        return str(desktop_cli)
+
+    app_data = Path(os.environ.get("APPDATA", ""))
+    managed_root = app_data / "ai.opencode.desktop" / "cli"
+    if managed_root.is_dir():
+        candidates = sorted(
+            managed_root.glob("*/opencode-cli.exe"),
+            key=lambda path: path.parent.name,
+            reverse=True,
+        )
+        if candidates:
+            return str(candidates[0])
+
+    raise CaptionError(
+        "opencode: CLI not found; set OPENCODE_CLI to the OpenCode CLI executable"
+    )
+
+
+def _parse_opencode_json(stdout: str | None) -> str:
+    """Extract assistant text from OpenCode's newline-delimited JSON output."""
+    parts: list[str] = []
+    for line in (stdout or "").splitlines():
+        try:
+            event = json.loads(line)
+        except (TypeError, json.JSONDecodeError):
+            continue
+        if event.get("type") != "text":
+            continue
+        text = (event.get("part") or {}).get("text")
+        if text:
+            parts.append(str(text))
+    return "".join(parts).strip()
+
+
+def _opencode_caption(
+    image_path: Path,
+    settings: Settings,
+    model: str,
+    runner: CommandRunner = subprocess.run,
+) -> str:
+    """Generate a caption through the user's connected OpenCode provider."""
+    cli = _find_opencode_cli(settings)
+    prompt = (
+        BUILD_IN_PUBLIC_PROMPT
+        + " The attached image has already passed a local privacy filter. "
+        "Return only the final LinkedIn caption, with no analysis, labels, or code fences."
+    )
+    command = [
+        cli,
+        "run",
+        "--model",
+        model,
+        "--archived",
+        "--format",
+        "json",
+        "--file",
+        str(image_path),
+        prompt,
+    ]
+    kwargs = {
+        "capture_output": True,
+        "text": True,
+        "timeout": settings.opencode_timeout,
+        "cwd": str(settings.base_dir),
+    }
+    if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    try:
+        result = runner(command, **kwargs)
+    except subprocess.TimeoutExpired as exc:
+        raise CaptionError(
+            f"opencode: timed out after {settings.opencode_timeout}s"
+        ) from exc
+    except OSError as exc:
+        raise CaptionError(f"opencode: could not start CLI ({type(exc).__name__})") from exc
+
+    if result.returncode != 0:
+        raise CaptionError(f"opencode: CLI exited with status {result.returncode}")
+    text = _parse_opencode_json(result.stdout)
+    if not text:
+        raise CaptionError("opencode: no caption text returned")
+    return text
 
 
 # --------------------------------------------------------------------- Gemini
@@ -277,12 +395,47 @@ def generate_caption(
     settings: Settings,
     session: requests.Session | None = None,
     logger=None,
+    command_runner: CommandRunner = subprocess.run,
 ) -> CaptionResult:
-    """Generate a caption, falling back from Gemini to Ollama."""
+    """Generate a caption using the configured provider and safe fallbacks."""
     logger = logger or get_logger("captioner")
     session = session or requests.Session()
     image_path = Path(image_path)
     failures: list[str] = []
+    provider = settings.caption_provider
+
+    if provider in {"opencode", "auto"}:
+        models = [settings.opencode_model]
+        if (
+            settings.opencode_fallback_model
+            and settings.opencode_fallback_model not in models
+        ):
+            models.append(settings.opencode_fallback_model)
+        for index, model in enumerate(models):
+            try:
+                raw = _opencode_caption(
+                    image_path, settings, model=model, runner=command_runner
+                )
+                text = finalize_caption(raw, settings)
+                logger.info(
+                    "Caption generated by OpenCode (%s), %d words",
+                    model,
+                    len(text.split()),
+                )
+                return CaptionResult(text=text, provider="opencode", model=model)
+            except CaptionError as exc:
+                failures.append(f"{model}: {exc}")
+                has_another_model = index + 1 < len(models)
+                if has_another_model:
+                    logger.warning(
+                        "OpenCode model %s failed, trying %s: %s",
+                        model,
+                        models[index + 1],
+                        exc,
+                    )
+        if provider == "opencode":
+            raise CaptionError("caption generation failed -> " + "; ".join(failures))
+        logger.warning("All OpenCode models failed; trying Gemini/Ollama fallbacks")
 
     if settings.gemini_api_key:
         try:

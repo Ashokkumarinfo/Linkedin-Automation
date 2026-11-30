@@ -157,6 +157,15 @@ class Settings:
     telegram_chat_id: str = field(default_factory=lambda: _text("TELEGRAM_CHAT_ID"))
 
     # --- captioning --------------------------------------------------------
+    caption_provider: str = field(default_factory=lambda: _text("CAPTION_PROVIDER", "gemini").lower())
+    opencode_cli: str = field(default_factory=lambda: _text("OPENCODE_CLI", ""))
+    opencode_model: str = field(
+        default_factory=lambda: _text("OPENCODE_MODEL", "openai/gpt-5.6-sol")
+    )
+    opencode_fallback_model: str = field(
+        default_factory=lambda: _text("OPENCODE_FALLBACK_MODEL", "")
+    )
+    opencode_timeout: int = field(default_factory=lambda: _int("OPENCODE_TIMEOUT_SECONDS", 180))
     gemini_api_key: str = field(default_factory=lambda: _text("GEMINI_API_KEY"))
     gemini_model: str = field(default_factory=lambda: _text("GEMINI_MODEL", "gemini-2.5-flash"))
     gemini_timeout: int = field(default_factory=lambda: _int("GEMINI_TIMEOUT_SECONDS", 60))
@@ -231,6 +240,12 @@ class Settings:
             problems.append(
                 f"CAPTION_MAX_CHARS must be <= {LINKEDIN_MAX_COMMENTARY} (LinkedIn limit)"
             )
+        if self.caption_provider not in {"opencode", "gemini", "auto"}:
+            problems.append("CAPTION_PROVIDER must be one of: opencode, gemini, auto")
+        if self.caption_provider in {"opencode", "auto"} and not self.opencode_model:
+            problems.append("OPENCODE_MODEL must be set when CAPTION_PROVIDER uses opencode")
+        if self.opencode_timeout < 10:
+            problems.append("OPENCODE_TIMEOUT_SECONDS must be at least 10")
         if self.approval_timeout < 30:
             problems.append("APPROVAL_TIMEOUT_SECONDS must be at least 30")
 

@@ -78,7 +78,12 @@ def request_approval(
         logger.error("Approval UI could not start (%s); refusing to publish", exc)
         return ApprovalResult(False, caption, "ui_unavailable")
 
-    state = {"approved": False, "reason": "closed", "remaining": max(1, timeout_seconds)}
+    state = {
+        "approved": False,
+        "reason": "closed",
+        "remaining": max(1, timeout_seconds),
+        "caption": caption,
+    }
 
     root.title("LinkedIn post approval - review before publishing")
     root.attributes("-topmost", True)
@@ -154,6 +159,8 @@ def request_approval(
         root.destroy()
 
     def approve() -> None:
+        # Capture the edited text before destroying its tkinter widget.
+        state["caption"] = caption_box.get("1.0", "end").strip() or caption
         finish(True, "approved")
 
     def reject() -> None:
@@ -183,7 +190,7 @@ def request_approval(
     tick()
     root.mainloop()
 
-    final_caption = caption_box.get("1.0", "end").strip() if state["approved"] else caption
+    final_caption = str(state["caption"]) if state["approved"] else caption
     if state["approved"]:
         logger.info("Approval granted by user")
     else:

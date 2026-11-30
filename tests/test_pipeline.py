@@ -245,7 +245,7 @@ def test_clean_auto_publish_skips_the_dialog(settings, capture_logger, fake_ocr)
     assert len(publisher.calls) == 1
 
 
-def test_uncertain_privacy_forces_review_even_in_auto_mode(
+def test_uncertain_privacy_is_blocked_in_auto_mode(
     settings, capture_logger, broken_ocr
 ):
     logger, _ = capture_logger
@@ -263,9 +263,8 @@ def test_uncertain_privacy_forces_review_even_in_auto_mode(
         captioner=fake_captioner, publisher=publisher, approver=recording_approver,
     )
 
-    assert code == main.EXIT_OK
-    assert seen, "approval must still be requested when the privacy check is uncertain"
-    assert "ocr_failed" in " ".join(seen[0]["uncertain_reasons"])
+    assert code == main.EXIT_ERROR
+    assert not seen, "unattended mode must not open an approval dialog"
     assert publisher.calls == []
 
 

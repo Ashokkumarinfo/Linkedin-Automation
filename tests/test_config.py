@@ -45,3 +45,8 @@ def test_auto_publish_is_valid_with_credentials(settings: Settings) -> None:
 def test_negative_crop_is_rejected(settings: Settings) -> None:
     settings.crop_top = -1
     assert any("CROP_TOP" in p for p in settings.validate())
+
+
+def test_invalid_caption_provider_is_rejected(settings: Settings) -> None:
+    settings.caption_provider = "unknown"
+    assert any("CAPTION_PROVIDER" in p for p in settings.validate())

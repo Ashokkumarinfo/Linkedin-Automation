@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import re
+import subprocess
 
 import pytest
 import responses
@@ -54,6 +56,59 @@ def ollama_model_present():
         json={"models": [{"name": "llama3.2-vision:11b"}]},
         status=200,
     )
+
+
+def test_opencode_is_used_when_configured(settings, image):
+    settings.caption_provider = "opencode"
+    settings.opencode_cli = __file__
+    settings.opencode_model = "openai/gpt-5.6-sol"
+    settings.opencode_fallback_model = ""
+
+    def runner(command, **kwargs):
+        assert command[1] == "run"
+        assert "--file" in command
+        assert str(image) in command
+        event = {"type": "text", "part": {"text": POST_TEXT}}
+        return subprocess.CompletedProcess(command, 0, json.dumps(event), "")
+
+    result = generate_caption(image, settings, command_runner=runner)
+
+    assert result.provider == "opencode"
+    assert result.model == "openai/gpt-5.6-sol"
+    assert len(re.findall(r"#\w+", result.text)) >= 4
+
+
+def test_opencode_failure_is_fail_closed(settings, image):
+    settings.caption_provider = "opencode"
+    settings.opencode_cli = __file__
+    settings.opencode_fallback_model = ""
+
+    def runner(command, **kwargs):
+        return subprocess.CompletedProcess(command, 1, "", "provider failed")
+
+    with pytest.raises(CaptionError, match="opencode"):
+        generate_caption(image, settings, command_runner=runner)
+
+
+def test_opencode_falls_back_to_second_model(settings, image):
+    settings.caption_provider = "opencode"
+    settings.opencode_cli = __file__
+    settings.opencode_model = "openai/gpt-5.6-sol"
+    settings.opencode_fallback_model = "anthropic/claude-sonnet-5-5"
+    attempted: list[str] = []
+
+    def runner(command, **kwargs):
+        model = command[command.index("--model") + 1]
+        attempted.append(model)
+        if model.startswith("openai/"):
+            return subprocess.CompletedProcess(command, 1, "", "failed")
+        event = {"type": "text", "part": {"text": POST_TEXT}}
+        return subprocess.CompletedProcess(command, 0, json.dumps(event), "")
+
+    result = generate_caption(image, settings, command_runner=runner)
+
+    assert attempted == ["openai/gpt-5.6-sol", "anthropic/claude-sonnet-5-5"]
+    assert result.model == "anthropic/claude-sonnet-5-5"
 
 
 @responses.activate

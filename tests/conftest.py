@@ -66,12 +66,16 @@ def settings(tmp_path: Path) -> Settings:
     cfg.log_file = tmp_path / "automation.log"
 
     # Never inherit real credentials from a developer .env.
+    cfg.caption_provider = "gemini"
+    cfg.opencode_fallback_model = ""
     cfg.gemini_api_key = ""
     cfg.linkedin_access_token = ""
     cfg.person_urn = ""
     cfg.ollama_url = "http://127.0.0.1:59999"
     cfg.telegram_bot_token = ""
     cfg.telegram_chat_id = ""
+    cfg.notify_enabled = True
+    cfg.auto_publish = False
 
     cfg.crop_top = 60
     cfg.crop_bottom = 45
